@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890/htyo00/when-the-mountain-calls/rank.svg)](https://make.fun/competitions/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890)
 [![reward](https://make.fun/badge/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890/htyo00/when-the-mountain-calls/reward.svg)](https://make.fun/competitions/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890)
 
-An original desktop browser ASCII roguelike, built for the [make.fun bounty "When the Mountain Calls: The ASCII Roguelike"](https://make.fun/competitions/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890).
+An original desktop browser ASCII roguelike, built for the [make.fun bounty "When the Mountain Calls: The ASCII Roguelike"](https://make.fun/bounty/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890).
 
 One adventurer, shown as `@`, crosses a seeded mountain pass of nine connected regions, one keyboard turn at a time. Each seed sets a single quest — recover a relic, break a curse, or drive out a beast — and a true clue points the way. The gear found in the pass gates the danger: rope for the chasm, a lantern for the dark, a cloak for the cold. Walk back after the quest is done and the pass has changed behind you. Death ends the run, and the run reports its outcome.
 
