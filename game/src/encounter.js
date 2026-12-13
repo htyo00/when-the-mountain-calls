@@ -19,7 +19,7 @@ export function encounterChoices(state, enemy) {
 
   const fightChance = fightOdds(state, enemy);
   const sneakChance = sneakOdds(state, enemy);
-  const torchWorks = enemy.kind === 'wolf' || enemy.kind === 'mite' || enemy.kind === 'beast';
+  const torchWorks = enemy.kind === 'wolf' || enemy.kind === 'mite' || enemy.kind === 'beast' || enemy.kind === 'wraith';
   const itemOk = torches > 0 ? 'torch' : rations > 0 ? 'ration' : null;
   const itemLine = itemOk === 'torch'
     ? `Torch: drive it off (${torches} left)`
@@ -96,13 +96,15 @@ export function resolveEncounter(state, enemy, choiceKey) {
   if (choiceKey === 'S') {
     if (rng.next() < sneakOdds(state, enemy)) {
       enemy.calm = true;
-      return { text: `You slip past the ${def.name}. It never knew you were there.`, over: true, moved: false };
+      // A successful sneak carries the adventurer through the foe's tile:
+      // it steps aside asleep, never a permanent wall on a narrow gate.
+      return { text: `You slip past the ${def.name}. It never knew you were there.`, over: true, sneakThrough: true };
     }
     const hit = dmg();
     return { text: `It hears you! The ${def.name} strikes first (-${hit} HP).`, over: true, damage: hit, pushBack: false };
   }
   if (choiceKey === 'U') {
-    if (state.items.torch > 0 && (enemy.kind === 'wolf' || enemy.kind === 'mite' || enemy.kind === 'beast')) {
+    if (state.items.torch > 0 && (enemy.kind === 'wolf' || enemy.kind === 'mite' || enemy.kind === 'beast' || enemy.kind === 'wraith')) {
       state.items.torch--;
       enemy.alive = false;
       state.foesBeaten++;

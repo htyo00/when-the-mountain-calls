@@ -3,16 +3,18 @@
 // pass generator picks from these lists with the seed.
 
 // The nine regions, laid out 3 across by 3 down. Index 0 is Region 1.
+// Each region has its own terrain theme: floor tint, obstacle glyphs the
+// generator scatters, and decor glyphs laid on the floor (walkable texture).
 export const REGIONS = [
-  { name: 'Pine Gate', note: 'the trailhead' },
-  { name: 'Goat Trail', note: 'switchbacks' },
-  { name: 'The Long Stair', note: 'cut steps' },
-  { name: 'Echo Hollow', note: 'a hollow that answers' },
-  { name: 'Chasm Crossing', note: 'a rope bridge' },
-  { name: 'Lantern Deep', note: 'the dark mine' },
-  { name: 'Bell Shrine', note: 'the old bell' },
-  { name: 'Frost Shelf', note: 'the frozen ledge' },
-  { name: 'The Summit', note: 'the high shrine' },
+  { name: 'Pine Gate', note: 'the trailhead', floor: '#8a9a7a', obstacles: ['T', 'T', '#'], decor: [',', ',', "'"], decorColor: '#4a7a52' },
+  { name: 'Goat Trail', note: 'switchbacks', floor: '#9a8a72', obstacles: ['#', '#', 'T'], decor: [':', ':', '.'], decorColor: '#7a6a52' },
+  { name: 'The Long Stair', note: 'cut steps', floor: '#8d929e', obstacles: ['#', '#', '^'], decor: ['=', '=', '-'], decorColor: '#5f6672' },
+  { name: 'Echo Hollow', note: 'a hollow that answers', floor: '#7d8aa0', obstacles: ['#', 'T', '#'], decor: ['o', ':', 'o'], decorColor: '#54657e' },
+  { name: 'Chasm Crossing', note: 'a rope bridge', floor: '#a08a68', obstacles: ['^', '#', '^'], decor: ['~', ':', '~'], decorColor: '#6a5a42' },
+  { name: 'Lantern Deep', note: 'the dark mine', floor: '#6e6258', obstacles: ['|', '#', '|'], decor: [':', '`', ':'], decorColor: '#4e463e' },
+  { name: 'Bell Shrine', note: 'the old bell', floor: '#9aa39a', obstacles: ['I', '#', 'I'], decor: [';', ':', ';'], decorColor: '#66705f' },
+  { name: 'Frost Shelf', note: 'the frozen ledge', floor: '#b8c8d8', obstacles: ['^', '#', '^'], decor: ['~', "'", '~'], decorColor: '#7d94a8' },
+  { name: 'The Summit', note: 'the high shrine', floor: '#a8aeb8', obstacles: ['^', 'I', '^'], decor: ['`', ':', '`'], decorColor: '#767e8a' },
 ];
 
 // Ordinary foes of the pass. `glyph` is the ASCII mark on the map.
@@ -28,7 +30,7 @@ export const ENEMIES = {
     fight: 0.55, sneak: 0.6,
   },
   bandit: {
-    name: 'Pass Bandit', glyph: 'b', hp: 9, dmg: [3, 4],
+    name: 'Pass Bandit', glyph: 'b', hp: 9, dmg: [3, 5],
     line: 'a bandit steps out, blade already drawn.',
     fight: 0.45, sneak: 0.5,
   },
@@ -42,6 +44,27 @@ export const ENEMIES = {
     line: 'the Grey Beast rises from its den.',
     fight: 0.35, sneak: 0.3,
   },
+  golem: {
+    name: 'Stone Golem', glyph: 'O', hp: 12, dmg: [4, 6],
+    line: 'a stone golem grinds awake, slow and certain.',
+    fight: 0.4, sneak: 0.65, slow: true,
+  },
+  wraith: {
+    name: 'Mist Wraith', glyph: 'x', hp: 5, dmg: [2, 4],
+    line: 'a mist wraith drifts through the rock itself.',
+    fight: 0.5, sneak: 0.4, drifts: true,
+  },
+};
+
+// ASCII portraits shown on the encounter screen, one per foe kind.
+export const PORTRAITS = {
+  mite: ['  \\|/  ', ' (o o) ', '  \\_/  ', ' /| |\\ '],
+  wolf: [' /\\_/\\ ', '( o.o )', ' > ^ < ', '  |||  '],
+  bandit: ['  ___  ', ' (o_o) ', ' /|#|\\ ', '  / \\  '],
+  warden: ['  /|\\  ', ' (o o) ', ' /|S|\\ ', '  /_\\  '],
+  beast: [' /\\  /\\', '( O  O )', ' \\_ww_/ ', '  /||\\  '],
+  golem: ['  [O]  ', ' [o o] ', ' /[###]\\', '  | |  '],
+  wraith: ['  .~.  ', ' (o o) ', '  \\~/  ', ' ~ ~ ~ '],
 };
 
 // Gear found in the pass. `gate` names what a locked gate needs; `opens` is the human

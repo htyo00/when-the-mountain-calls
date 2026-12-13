@@ -41,6 +41,10 @@ if (shot) {
     W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0],
     k: [0, -1], j: [0, 1], h: [-1, 0], l: [1, 0],
     K: [0, -1], J: [0, 1], H: [-1, 0], L: [1, 0],
+    y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1],
+    Y: [-1, -1], U: [1, -1], B: [-1, 1], N: [1, 1],
+    7: [-1, -1], 8: [0, -1], 9: [1, -1], 4: [-1, 0],
+    6: [1, 0], 1: [-1, 1], 2: [0, 1], 3: [1, 1],
   };
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && game.screen === 'title') {
@@ -81,6 +85,11 @@ if (shot) {
     }
     if (event.key === 'x' || event.key === 'X') {
       game.heal();
+      render();
+      return;
+    }
+    if (event.key === '.' || event.key === '5') {
+      game.wait();
       render();
       return;
     }

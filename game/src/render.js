@@ -3,8 +3,8 @@
 // overlays for encounters, the title and the run's end. Everything the judge
 // needs to see is on this screen.
 
-import { ENEMIES, GEAR, REGIONS } from './data.js';
-import { COLS, ROWS, regionAt, tileAt } from './pass.js';
+import { ENEMIES, GEAR, PORTRAITS, REGIONS } from './data.js';
+import { COLS, ROWS, regionAt, regionRect, tileAt } from './pass.js';
 import { displaySeed } from './rng.js';
 
 const W = 1280;
@@ -47,7 +47,37 @@ const ENEMY_COLORS = {
   bandit: '#e07850',
   warden: '#d07090',
   beast: '#ff4d4d',
+  golem: '#b8bcc4',
+  wraith: '#9fd5e8',
 };
+
+const TILE_COLORS = {
+  '#': '#7a6248',
+  T: '#4a9a5a',
+  '^': '#9aa4b2',
+  '|': '#a87c50',
+  I: '#c8ccd4',
+  '~': '#a8c4dc',
+  '*': '#a08a5e',
+  '+': '#ffb04e',
+};
+
+/** Dim a hex color toward the map background by factor f (0..1 kept). */
+function dim(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f);
+  const g = Math.round(((n >> 8) & 255) * f);
+  const b = Math.round((n & 255) * f);
+  return `rgb(${r},${g},${b})`;
+}
+
+/** Torchlight falloff: full bright near the adventurer, dim far away. */
+function lightAt(game, x, y) {
+  const d = Math.abs(x - game.player.x) + Math.abs(y - game.player.y);
+  if (d <= 6) return 1;
+  if (d >= 16) return 0.42;
+  return 1 - ((d - 6) / 10) * 0.58;
+}
 
 function wrapText(ctx, text, maxWidth) {
   const words = text.split(' ');
@@ -122,7 +152,6 @@ function drawMap(ctx, game) {
   ctx.fillStyle = COLORS.mapBg;
   ctx.fillRect(MAP_X, MAP_Y, COLS * CELL_W, ROWS * CELL_H);
   const dark = game.darkness();
-  ctx.font = '15px "Courier New", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let y = 0; y < ROWS; y++) {
@@ -133,53 +162,98 @@ function drawMap(ctx, game) {
         const d = Math.abs(x - game.player.x) + Math.abs(y - game.player.y);
         if (d > dark) continue;
       }
+      const light = dark !== null ? 1 : lightAt(game, x, y);
       const tile = tileAt(pass, x, y);
-      let glyph = tile;
-      let color = COLORS.floor;
-      if (tile === '#') color = COLORS.wall;
-      else if (tile === 'T') color = COLORS.pine;
-      else if (tile === '~') color = COLORS.snow;
-      else if (tile === '*') color = COLORS.debris;
-      else if (tile === '+') color = COLORS.gate;
-      else if (tile === '.') color = COLORS.floor;
-      ctx.fillStyle = color;
-      ctx.fillText(glyph, cx, cy);
+      const theme = REGIONS[regionAt(x, y)];
+      if (tile === '.') {
+        const decor = pass.decor[y][x];
+        ctx.font = '15px "Courier New", monospace';
+        if (decor) {
+          ctx.fillStyle = dim(theme.decorColor, light);
+          ctx.fillText(decor, cx, cy);
+        } else {
+          ctx.fillStyle = dim(theme.floor, light * 0.75);
+          ctx.fillText('.', cx, cy);
+        }
+      } else {
+        ctx.font = 'bold 15px "Courier New", monospace';
+        ctx.fillStyle = dim(TILE_COLORS[tile] ?? COLORS.floor, light);
+        ctx.fillText(tile, cx, cy);
+      }
     }
+  }
+  // Region name labels, one per region, so the nine lands read at a glance.
+  if (dark === null) {
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.textAlign = 'left';
+    for (let idx = 0; idx < 9; idx++) {
+      const rect = regionRect(idx);
+      const label = `${idx + 1} ${REGIONS[idx].name.toUpperCase()}`;
+      const lx = MAP_X + rect.x0 * CELL_W + 4;
+      const ly = MAP_Y + rect.y0 * CELL_H + 8;
+      ctx.fillStyle = 'rgba(8,10,14,0.55)';
+      ctx.fillRect(lx - 2, ly - 6, ctx.measureText(label).width + 4, 12);
+      ctx.fillStyle = idx === game.region ? COLORS.title : dim('#aeb6c2', 0.8);
+      ctx.fillText(label, lx, ly);
+    }
+    ctx.textAlign = 'center';
+  }
+  const visible = (x, y) => dark === null
+    || Math.abs(x - game.player.x) + Math.abs(y - game.player.y) <= dark;
+  // Healing springs.
+  for (const spring of pass.springs) {
+    if (spring.used || !visible(spring.x, spring.y)) continue;
+    ctx.fillStyle = '#5ac8d8';
+    ctx.font = 'bold 15px "Courier New", monospace';
+    ctx.fillText('&', MAP_X + spring.x * CELL_W + CELL_W / 2, MAP_Y + spring.y * CELL_H + CELL_H / 2);
   }
   // The clue stone and the quest site.
   const stone = pass.clueStone;
-  if (dark === null || Math.abs(stone.x - game.player.x) + Math.abs(stone.y - game.player.y) <= dark) {
+  if (visible(stone.x, stone.y)) {
     ctx.fillStyle = COLORS.clue;
     ctx.font = 'bold 15px "Courier New", monospace';
     ctx.fillText('?', MAP_X + stone.x * CELL_W + CELL_W / 2, MAP_Y + stone.y * CELL_H + CELL_H / 2);
   }
   const site = pass.questSite;
-  if (!site.done && (dark === null || Math.abs(site.x - game.player.x) + Math.abs(site.y - game.player.y) <= dark)) {
-    ctx.fillStyle = site.kind === 'shrine' ? COLORS.shrine : site.kind === 'bell' ? COLORS.bell : COLORS.beast;
+  if (!site.done && visible(site.x, site.y)) {
+    const sx = MAP_X + site.x * CELL_W + CELL_W / 2;
+    const sy = MAP_Y + site.y * CELL_H + CELL_H / 2;
+    ctx.strokeStyle = site.kind === 'shrine' ? COLORS.shrine : site.kind === 'bell' ? COLORS.bell : COLORS.beast;
+    ctx.strokeRect(sx - 7, sy - 10, 14, 20);
+    ctx.fillStyle = ctx.strokeStyle;
     ctx.font = 'bold 15px "Courier New", monospace';
     const glyph = site.kind === 'shrine' ? 'S' : site.kind === 'bell' ? 'B' : 'G';
-    ctx.fillText(glyph, MAP_X + site.x * CELL_W + CELL_W / 2, MAP_Y + site.y * CELL_H + CELL_H / 2);
+    ctx.fillText(glyph, sx, sy);
   }
   // Gear and food on the ground.
   for (const item of pass.items) {
-    if (item.taken) continue;
-    if (dark !== null && Math.abs(item.x - game.player.x) + Math.abs(item.y - game.player.y) > dark) continue;
+    if (item.taken || !visible(item.x, item.y)) continue;
     ctx.fillStyle = GEAR[item.kind].color;
     ctx.font = 'bold 15px "Courier New", monospace';
     ctx.fillText('*', MAP_X + item.x * CELL_W + CELL_W / 2, MAP_Y + item.y * CELL_H + CELL_H / 2);
   }
-  // Foes.
+  // Foes. A calmed foe sleeps: dimmed, with a z.
   for (const foe of pass.enemies) {
-    if (!foe.alive) continue;
-    if (dark !== null && Math.abs(foe.x - game.player.x) + Math.abs(foe.y - game.player.y) > dark) continue;
-    ctx.fillStyle = ENEMY_COLORS[foe.kind];
+    if (!foe.alive || !visible(foe.x, foe.y)) continue;
+    const fx = MAP_X + foe.x * CELL_W + CELL_W / 2;
+    const fy = MAP_Y + foe.y * CELL_H + CELL_H / 2;
+    ctx.fillStyle = foe.calm ? dim(ENEMY_COLORS[foe.kind], 0.45) : ENEMY_COLORS[foe.kind];
     ctx.font = 'bold 15px "Courier New", monospace';
-    ctx.fillText(ENEMIES[foe.kind].glyph, MAP_X + foe.x * CELL_W + CELL_W / 2, MAP_Y + foe.y * CELL_H + CELL_H / 2);
+    ctx.fillText(ENEMIES[foe.kind].glyph, fx, fy);
+    if (foe.calm) {
+      ctx.fillStyle = COLORS.dim;
+      ctx.font = '9px "Courier New", monospace';
+      ctx.fillText('z', fx + 6, fy - 7);
+    }
   }
-  // The adventurer.
+  // The adventurer, lit.
+  const px = MAP_X + game.player.x * CELL_W;
+  const py = MAP_Y + game.player.y * CELL_H;
+  ctx.fillStyle = 'rgba(255, 215, 94, 0.18)';
+  ctx.fillRect(px, py, CELL_W, CELL_H);
   ctx.fillStyle = COLORS.player;
   ctx.font = 'bold 16px "Courier New", monospace';
-  ctx.fillText('@', MAP_X + game.player.x * CELL_W + CELL_W / 2, MAP_Y + game.player.y * CELL_H + CELL_H / 2);
+  ctx.fillText('@', px + CELL_W / 2, py + CELL_H / 2);
   // Region border note.
   ctx.fillStyle = COLORS.faint;
   ctx.font = '11px "Courier New", monospace';
@@ -207,6 +281,15 @@ function drawPanel(ctx, game) {
   const quest = pass.quest;
   const questLines = wrapText(ctx, `${quest.name} — ${game.questDone ? 'DONE. Go home to Region 1.' : quest.brief}`, w);
   y = panelSection(ctx, x, y, 'QUEST', questLines, game.questDone ? COLORS.hp : COLORS.text);
+  // Objective compass: where the quest (or home) lies from here.
+  const goal = game.questDone ? pass.spawn : pass.questSite;
+  const gdx = goal.x - game.player.x;
+  const gdy = goal.y - game.player.y;
+  const compass = (gdy < -2 ? 'N' : gdy > 2 ? 'S' : '') + (gdx < -2 ? 'W' : gdx > 2 ? 'E' : '');
+  const paces = Math.abs(gdx) + Math.abs(gdy);
+  y = panelSection(ctx, x, y, game.questDone ? 'HOME' : 'OBJECTIVE', [
+    `${game.questDone ? 'Pine Gate' : quest.siteName} — ${compass || 'here'} · ${paces} paces`,
+  ], COLORS.shrine);
   const clueLines = game.clueFound
     ? wrapText(ctx, quest.clue, w)
     : ['Not yet found.', 'Seek the carved stone', 'in Region 2.'];
@@ -232,27 +315,37 @@ function drawPanel(ctx, game) {
   ctx.font = '12px "Courier New", monospace';
   ctx.fillText(`Foes beaten: ${game.foesBeaten}   Turns: ${game.turns}`, x, y);
   y += 20;
+  ctx.fillStyle = COLORS.title;
+  ctx.fillText(`SCORE ${game.score()}`, x, y);
+  y += 22;
+  ctx.fillStyle = COLORS.dim;
   ctx.fillText('@ you   w wolf   b bandit', x, y);
   y += 16;
-  ctx.fillText('m mite   * gear   ? clue', x, y);
+  ctx.fillText('m mite   O golem   x wraith', x, y);
+  y += 16;
+  ctx.fillText('* gear   ? clue   & spring', x, y);
   y += 16;
   ctx.fillText('S shrine   B bell   G beast', x, y);
 }
 
 function drawLog(ctx, game) {
-  const lines = game.log.slice(-5);
-  ctx.fillStyle = COLORS.dim;
   ctx.font = '13px "Courier New", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  let y = LOG_Y + 24;
-  for (const line of lines) {
-    ctx.fillText(line.slice(0, 118), MAP_X, y);
-    y += 18;
+  const wrapped = [];
+  for (const line of game.log.slice(-6)) {
+    for (const part of wrapText(ctx, line, 940)) wrapped.push(part);
   }
+  const lines = wrapped.slice(-5);
+  let y = LOG_Y + 24;
+  lines.forEach((line, i) => {
+    ctx.fillStyle = i === lines.length - 1 ? COLORS.text : COLORS.dim;
+    ctx.fillText(line, MAP_X, y);
+    y += 18;
+  });
   ctx.fillStyle = COLORS.faint;
   ctx.font = '12px "Courier New", monospace';
-  ctx.fillText('Move: arrows / WASD / HJKL    E: use    X: eat ration    R: new seed', MAP_X, LOG_Y + 24 + 5 * 18 + 4);
+  ctx.fillText('Move: arrows / WASD / HJKL / YUBN diagonals    E: use    X: eat ration    .: wait/rest    R: new seed', MAP_X, LOG_Y + 24 + 5 * 18 + 4);
   ctx.fillText('WHEN THE MOUNTAIN CALLS — an original ASCII roguelike. Art: original ASCII, no external assets.', MAP_X, LOG_Y + 24 + 5 * 18 + 22);
 }
 
@@ -261,9 +354,9 @@ function drawEncounter(ctx, game) {
   const foe = enc.enemy;
   const def = ENEMIES[foe.kind];
   const pw = 760;
-  const ph = 380;
+  const ph = 435;
   const px = (W - pw) / 2;
-  const py = 170;
+  const py = 120;
   ctx.fillStyle = 'rgba(8, 10, 14, 0.88)';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#1a1214';
@@ -272,16 +365,41 @@ function drawEncounter(ctx, game) {
   ctx.lineWidth = 2;
   ctx.strokeRect(px, py, pw, ph);
   ctx.lineWidth = 1;
-  let y = py + 18;
+  let y = py + 14;
+  // ASCII portrait of the foe.
+  ctx.fillStyle = ENEMY_COLORS[foe.kind];
+  ctx.font = 'bold 15px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  for (const row of PORTRAITS[foe.kind] ?? []) {
+    ctx.fillText(row, W / 2, y);
+    y += 17;
+  }
+  y += 4;
   ctx.fillStyle = '#ff8a7a';
   ctx.font = 'bold 20px "Courier New", monospace';
-  ctx.textAlign = 'center';
   ctx.fillText(`${def.glyph}  ${def.name.toUpperCase()}  ${def.glyph}`, W / 2, y);
-  y += 34;
+  y += 28;
   ctx.fillStyle = COLORS.text;
   ctx.font = '15px "Courier New", monospace';
-  ctx.fillText(`${def.line}  HP ${foe.hp}/${foe.maxHp} — Your HP ${game.hp}/${game.maxHp}`, W / 2, y);
-  y += 30;
+  ctx.fillText(def.line, W / 2, y);
+  y += 24;
+  // HP bars, foe and adventurer.
+  const bar = (label, hp, max, color) => {
+    ctx.textAlign = 'left';
+    ctx.font = '12px "Courier New", monospace';
+    ctx.fillStyle = COLORS.dim;
+    ctx.fillText(label, W / 2 - 190, y);
+    ctx.fillStyle = '#2a3040';
+    ctx.fillRect(W / 2 - 90, y, 220, 11);
+    ctx.fillStyle = color;
+    ctx.fillRect(W / 2 - 90, y, Math.max(0, (220 * hp) / max), 11);
+    ctx.fillStyle = COLORS.text;
+    ctx.fillText(`${hp}/${max}`, W / 2 + 138, y);
+    y += 18;
+  };
+  bar(def.name, foe.hp, foe.maxHp, '#e05a4e');
+  bar('You', game.hp, game.maxHp, game.hp <= 5 ? COLORS.hpLow : COLORS.hp);
+  y += 8;
   ctx.fillStyle = COLORS.title;
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.fillText('AN ORDINARY FOE BARS THE WAY — CHOOSE:', W / 2, y);
@@ -343,10 +461,15 @@ function drawTitle(ctx, game) {
     ctx.fillText(line, W / 2, y);
     y += 22;
   }
-  y += 16;
+  y += 18;
   ctx.fillStyle = COLORS.dim;
+  ctx.font = '13px "Courier New", monospace';
+  ctx.fillText('One seed, one quest — recover the relic, break the bell curse, or drive out the beast.', W / 2, y);
+  y += 22;
+  ctx.fillText('Nine regions, gear-gated passes, a true clue, and a pass that CHANGES on the way home.', W / 2, y);
+  y += 30;
   ctx.font = '14px "Courier New", monospace';
-  ctx.fillText('Move: arrows / WASD / HJKL      E: use      X: eat a ration      R: new seed', W / 2, y);
+  ctx.fillText('Move: arrows / WASD / HJKL / YUBN      E: use      X: eat a ration      .: wait/rest      R: new seed', W / 2, y);
   y += 26;
   ctx.fillText('Gear gates the danger: rope, lantern, cloak, sword, boots — find them in the pass.', W / 2, y);
   y += 26;
@@ -379,7 +502,15 @@ function drawEnd(ctx, game) {
     ctx.fillText(line, W / 2, y);
     y += 28;
   }
-  y += 30;
+  y += 14;
+  ctx.fillStyle = COLORS.dim;
+  ctx.font = '13px "Courier New", monospace';
+  for (const [label, pts] of game.scoreParts()) {
+    if (pts === 0) continue;
+    ctx.fillText(`${label}  ${pts > 0 ? '+' : ''}${pts}`, W / 2, y);
+    y += 19;
+  }
+  y += 16;
   ctx.fillStyle = COLORS.title;
   ctx.font = 'bold 18px "Courier New", monospace';
   ctx.fillText('PRESS R FOR A NEW SEED', W / 2, y);

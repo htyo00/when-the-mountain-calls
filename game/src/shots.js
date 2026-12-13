@@ -258,6 +258,13 @@ export function stageShot(name, game) {
     walkTo(game, stone.x, stone.y, careful, retreats, 200);
     if (game.screen === 'play' && !nearStone()) walkTo(game, stone.x, stone.y, careful, retreats, 300);
     if (game.screen === 'play' && nearStone()) game.interact();
+    // Then press on toward the quest so the cover shows the pass opening up:
+    // themed regions, the compass, gear carried, the true clue in the panel.
+    if (game.screen === 'play') {
+      const site = game.pass.questSite;
+      walkTo(game, site.x, site.y, careful, retreats, 260, (g) => g.region >= 4);
+      if (game.encounter) answerEncounter(game, careful, retreats);
+    }
     return;
   }
 
@@ -333,31 +340,22 @@ export function stageShot(name, game) {
           if (!game.questDone && game.turns === turnsBefore) refused = true;
           continue;
         }
-        const path = bfs(game, game.player.x, game.player.y, site.x, site.y);
-        if (path && path.length > 0) {
-          const [nx, ny] = path[0];
-          game.move(nx - game.player.x, ny - game.player.y);
-        } else {
-          const foe = nearestFoe(game);
-          if (!foe) return;
-          if (Math.abs(foe.x - game.player.x) + Math.abs(foe.y - game.player.y) <= 1) {
-            game.move(Math.sign(foe.x - game.player.x), Math.sign(foe.y - game.player.y));
-          } else if (!stepToward(game, foe.x, foe.y)) return;
-        }
+        // Committed route to the site: re-planning every step against moving
+        // foes flips the route back and forth forever.
+        const reached = walkTo(game, site.x, site.y, reckless, retreats, 300);
+        if (!reached && game.screen === 'play' && !game.encounter) refused = true;
         continue;
       }
       // Quest done and still alive, or the site refused: go looking for
-      // trouble instead of home until the run ends.
+      // trouble instead of home until the run ends. A committed route, not
+      // step-by-step chasing: foe and adventurer move at the same speed and
+      // would orbit a pillar forever.
       const foe = nearestFoe(game);
       if (!foe) return;
-      if (Math.abs(foe.x - game.player.x) + Math.abs(foe.y - game.player.y) <= 1) {
+      walkTo(game, foe.x, foe.y, reckless, retreats, 160);
+      if (game.screen === 'play' && !game.encounter
+        && Math.abs(foe.x - game.player.x) + Math.abs(foe.y - game.player.y) <= 1) {
         game.move(Math.sign(foe.x - game.player.x), Math.sign(foe.y - game.player.y));
-      } else {
-        const path = bfs(game, game.player.x, game.player.y, foe.x, foe.y);
-        if (path && path.length > 0) {
-          const [nx, ny] = path[0];
-          game.move(nx - game.player.x, ny - game.player.y);
-        } else if (!stepToward(game, foe.x, foe.y)) return;
       }
     }
   }

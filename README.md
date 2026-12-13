@@ -6,7 +6,9 @@
 
 An original desktop browser ASCII roguelike, built for the [make.fun bounty "When the Mountain Calls: The ASCII Roguelike"](https://make.fun/bounty/u-quiet-falcon-97-8854-when-the-mountain-calls-the-360c3890).
 
-One adventurer, shown as `@`, crosses a seeded mountain pass of nine connected regions, one keyboard turn at a time. Each seed sets a single quest — recover a relic, break a curse, or drive out a beast — and a true clue points the way. The gear found in the pass gates the danger: rope for the chasm, a lantern for the dark, a cloak for the cold. Walk back after the quest is done and the pass has changed behind you. Death ends the run, and the run reports its outcome.
+One adventurer, shown as `@`, crosses a seeded mountain pass of nine connected regions, one keyboard turn at a time. Each seed sets a single quest — recover a relic, break a curse, or drive out a beast — and a true clue points the way. The gear found in the pass gates the danger: rope for the chasm, a lantern for the dark, a cloak for the cold. Walk back after the quest is done and the pass has changed behind you. Death ends the run, and the run reports its outcome and its score.
+
+Every region has its own terrain — pine forest, switchbacks, cut steps, the echoing hollow, chasm gravel, mine timbers, shrine pillars, snowfields, summit rock — named on the map and lit by your torchlight. Stone golems grind through the high regions, slow and certain; mist wraiths drift through the rock of the hollow and the deep. Clear springs restore health once each, an objective compass always points at the quest (or home), and resting mends you slowly while the foes of the pass keep moving.
 
 ## The tactical choice
 
@@ -26,7 +28,7 @@ node serve.ts
 # open http://localhost:8080
 ```
 
-Move with arrows, WASD, or HJKL. `E` uses things (read the carved stone, take the relic, ring the bell). `X` eats a ration (+5 HP). `R` starts a new seed. `?seed=123456` in the URL picks a run; `?shot=cover|encounter|return|end&seed=N` stages one screenshot scene from the real rules.
+Move with arrows, WASD, HJKL, or YUBN diagonals (numpad works too). `E` uses things (read the carved stone, take the relic, ring the bell). `X` eats a ration (+5 HP). `.` waits and rests. `R` starts a new seed. `?seed=123456` in the URL picks a run; `?shot=cover|encounter|return|end&seed=N` stages one screenshot scene from the real rules.
 
 ## Layout
 

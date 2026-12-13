@@ -83,13 +83,14 @@ function carve(grid, x0, y0, x1, y1) {
   grid[y][x] = '.';
 }
 
-/** Scatter rock and pine inside one region, keeping its gates and centre clear. */
-function scatterInterior(grid, rect, rng, density, reserved = []) {
+/** Scatter the region's themed obstacles inside it, keeping gates clear. */
+function scatterInterior(grid, rect, rng, density, reserved = [], regionIdx = 0) {
+  const theme = REGIONS[regionIdx];
   const blobs = rng.int(9, 13) + density;
   for (let i = 0; i < blobs; i++) {
     const bx = rect.x0 + rng.int(1, rect.w - 2);
     const by = rect.y0 + rng.int(1, rect.h - 2);
-    const kind = rng.next() < 0.55 ? '#' : 'T';
+    const kind = rng.pick(theme.obstacles);
     const size = rng.int(1, 3);
     for (let j = 0; j < size; j++) {
       const x = bx + rng.int(-1, 1);
@@ -97,6 +98,55 @@ function scatterInterior(grid, rect, rng, density, reserved = []) {
       if (x > rect.x0 && x < rect.x0 + rect.w - 1 && y > rect.y0 && y < rect.y0 + rect.h - 1) {
         if (reserved.some((p) => p.x === x && p.y === y)) continue;
         grid[y][x] = kind;
+      }
+    }
+  }
+}
+
+/** Lay walkable decor texture over one region's floor tiles. */
+function scatterDecor(decor, grid, rect, rng, regionIdx) {
+  const theme = REGIONS[regionIdx];
+  for (let y = rect.y0; y < rect.y0 + rect.h; y++) {
+    for (let x = rect.x0; x < rect.x0 + rect.w; x++) {
+      if (grid[y][x] === '.' && rng.next() < 0.34) decor[y][x] = rng.pick(theme.decor);
+    }
+  }
+}
+
+/**
+ * Guarantee every named point is reachable from the first point, carving an
+ * L-path through rock where the scatter sealed a pocket. Gates count as
+ * passable: the gear to open them lies on the way.
+ */
+function repairConnectivity(pass, points) {
+  const grid = pass.grid;
+  const passable = (x, y) => {
+    if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+    if (walkable(pass, x, y)) return true;
+    return gateAt(pass, x, y) !== null;
+  };
+  const reached = () => {
+    const seen = new Set([points[0].y * COLS + points[0].x]);
+    const queue = [points[0]];
+    while (queue.length > 0) {
+      const { x, y } = queue.shift();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const k = ny * COLS + nx;
+        if (seen.has(k) || !passable(nx, ny)) continue;
+        seen.add(k);
+        queue.push({ x: nx, y: ny });
+      }
+    }
+    return seen;
+  };
+  for (const point of points.slice(1)) {
+    if (!reached().has(point.y * COLS + point.x)) {
+      carve(grid, point.x, point.y, points[0].x, points[0].y);
+      // Carving may have paved over a gate tile: restore shut gates.
+      for (const gate of pass.gates) {
+        if (!gate.open) grid[gate.y][gate.x] = '+';
       }
     }
   }
@@ -134,7 +184,7 @@ export function generatePass(seed) {
   }
   for (const gate of gates) grid[gate.y][gate.x] = gate.open ? '.' : '+';
   for (let idx = 0; idx < 9; idx++) {
-    scatterInterior(grid, regionRect(idx), rng, 0);
+    scatterInterior(grid, regionRect(idx), rng, 0, [], idx);
   }
   // Keep every gate reachable: carve from each gate to its regions' centres.
   for (const gate of gates) {
@@ -148,6 +198,14 @@ export function generatePass(seed) {
   const spawnRect = regionRect(0);
   const spawn = { x: spawnRect.x0 + 2, y: spawnRect.y0 + Math.floor(spawnRect.h / 2) };
   reserved.push(spawn);
+  // The trailhead itself is always clear ground, whatever the scatter left.
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = spawn.x + dx;
+      const y = spawn.y + dy;
+      if (x >= 0 && y >= 0 && x < COLS && y < ROWS && !gateAt({ gates }, x, y)) grid[y][x] = '.';
+    }
+  }
 
   // The clue stone always stands in Region 2, and always tells the truth.
   const clueRect = regionRect(1);
@@ -192,14 +250,27 @@ export function generatePass(seed) {
     questSite = { x: spot.x, y: spot.y, kind: quest.site, done: false };
   }
 
+  // Healing springs: one in Echo Hollow, one in Bell Shrine. Stepping in
+  // restores 6 HP, once each.
+  const springs = [];
+  for (const idx of [3, 6]) {
+    const spot = openTile(grid, regionRect(idx), rng, reserved);
+    reserved.push(spot);
+    springs.push({ x: spot.x, y: spot.y, used: false });
+  }
+
   // Ordinary foes: two in each region from 2 to 8, tougher the deeper the pass.
+  // Wraiths haunt the hollow and the deep; golems guard the high regions.
   const enemies = [];
   let nextId = 1;
   const foeKinds = (idx) => {
     if (idx <= 1) return ['mite', 'mite', 'wolf'];
-    if (idx <= 3) return ['wolf', 'wolf', 'mite'];
-    if (idx <= 5) return ['wolf', 'bandit', 'mite'];
-    return ['bandit', 'wolf', 'bandit'];
+    if (idx === 2) return ['wolf', 'wolf', 'mite'];
+    if (idx === 3) return ['wraith', 'wolf', 'mite'];
+    if (idx === 4) return ['wolf', 'bandit', 'mite'];
+    if (idx === 5) return ['wraith', 'bandit', 'wolf'];
+    if (idx === 6) return ['bandit', 'wolf', 'golem'];
+    return ['bandit', 'golem', 'wolf'];
   };
   for (let idx = 1; idx < 9; idx++) {
     const rect = regionRect(idx);
@@ -229,14 +300,22 @@ export function generatePass(seed) {
     enemies.push({ id: nextId++, kind: 'beast', x: questSite.x, y: questSite.y, hp: ENEMIES.beast.hp, maxHp: ENEMIES.beast.hp, cool: 0, alive: true, calm: false, isQuest: true });
   }
 
-  return {
+  // Decor texture over every region's floor, laid last so it only marks
+  // tiles that stayed open.
+  const decor = [];
+  for (let y = 0; y < ROWS; y++) decor.push(new Array(COLS).fill(null));
+  for (let idx = 0; idx < 9; idx++) scatterDecor(decor, grid, regionRect(idx), rng, idx);
+
+  const pass = {
     seed,
     questKey,
     quest,
     grid,
+    decor,
     gates,
     items,
     enemies,
+    springs,
     questSite,
     clueStone,
     spawn,
@@ -244,6 +323,15 @@ export function generatePass(seed) {
     visited: new Set([0]),
     changed: new Set(),
   };
+  // No sealed pockets: spawn, clue, quest site, gear, springs, gates and
+  // every region centre must all be walkable-to from the trailhead.
+  const centres = [];
+  for (let idx = 0; idx < 9; idx++) {
+    const rect = regionRect(idx);
+    centres.push({ x: rect.x0 + Math.floor(rect.w / 2), y: rect.y0 + Math.floor(rect.h / 2) });
+  }
+  repairConnectivity(pass, [spawn, clueStone, questSite, ...items, ...springs, ...gates, ...centres]);
+  return pass;
 }
 
 /**
@@ -252,7 +340,7 @@ export function generatePass(seed) {
  * floor, and a fresh foe wanders in. The region stays connected: a path is
  * carved from every new gate to the region's centre.
  */
-export function changeRegion(pass, idx) {
+export function changeRegion(pass, idx, playerPos = null) {
   const rng = makeRng((pass.seed ^ 0x9e3779b9 ^ (idx + 1) * 7919) >>> 0);
   const rect = regionRect(idx);
   const grid = pass.grid;
@@ -289,8 +377,14 @@ export function changeRegion(pass, idx) {
     pass.questSite,
     ...pass.items.filter((it) => !it.taken).map((it) => ({ x: it.x, y: it.y })),
     ...pass.enemies.filter((e) => e.alive).map((e) => ({ x: e.x, y: e.y })),
-  ]);
-  // Snow and debris mark the change.
+    ...pass.springs.filter((s) => !s.used).map((s) => ({ x: s.x, y: s.y })),
+    ...(playerPos ? [playerPos] : []),
+  ], idx);
+  // Snow and debris mark the change, over fresh decor.
+  for (let y = rect.y0; y < rect.y0 + rect.h; y++) {
+    for (let x = rect.x0; x < rect.x0 + rect.w; x++) pass.decor[y][x] = null;
+  }
+  scatterDecor(pass.decor, grid, rect, rng, idx);
   for (let i = 0; i < 14; i++) {
     const x = rect.x0 + rng.int(0, rect.w - 1);
     const y = rect.y0 + rng.int(0, rect.h - 1);
@@ -307,6 +401,10 @@ export function changeRegion(pass, idx) {
   const spot = openTile(grid, rect, rng, []);
   const id = Math.max(0, ...pass.enemies.map((e) => e.id)) + 1;
   pass.enemies.push({ id, kind, x: spot.x, y: spot.y, hp: def.hp, maxHp: def.hp, cool: 0, alive: true, calm: false });
+  // The changed region must still connect: centre to every border gate,
+  // and the adventurer standing in it to the centre.
+  const centre = { x: rect.x0 + Math.floor(rect.w / 2), y: rect.y0 + Math.floor(rect.h / 2) };
+  repairConnectivity(pass, [centre, ...borderGates, ...(playerPos ? [playerPos] : [])]);
   pass.regions[idx].changed = true;
   pass.changed.add(idx);
 }
@@ -331,6 +429,11 @@ export function enemyAt(pass, x, y) {
 /** The untaken item on (x, y), if any. */
 export function itemAt(pass, x, y) {
   return pass.items.find((it) => !it.taken && it.x === x && it.y === y) ?? null;
+}
+
+/** The unused healing spring on (x, y), if any. */
+export function springAt(pass, x, y) {
+  return pass.springs.find((s) => !s.used && s.x === x && s.y === y) ?? null;
 }
 
 /** The gate tile at (x, y), if any. */

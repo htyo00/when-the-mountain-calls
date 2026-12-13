@@ -4,7 +4,7 @@
 
 import { ENEMIES, GEAR, REGIONS } from './data.js';
 import { encounterChoices, resolveEncounter } from './encounter.js';
-import { changeRegion, enemyAt, gateAt, generatePass, itemAt, regionAt, tileAt, walkable } from './pass.js';
+import { changeRegion, enemyAt, gateAt, generatePass, itemAt, regionAt, springAt, tileAt, walkable } from './pass.js';
 import { displaySeed, hashSeed, makeRng } from './rng.js';
 
 const MAX_HP = 20;
@@ -35,6 +35,8 @@ export class Game {
     this.encounter = null;
     this.log = [];
     this.coldTimer = 0;
+    this.restStreak = 0;
+    this.springsUsed = 0;
     this.say(`Seed ${displaySeed(this.seed)} — ${this.pass.quest.name}.`);
     this.say('The mountain calls. Reach the quest, then walk home to the Pine Gate.');
   }
@@ -56,7 +58,7 @@ export class Game {
 
   /** Darkness radius in Lantern Deep without a lantern; null when the way is lit. */
   darkness() {
-    if (this.region === 5 && !this.hasGear('lantern')) return 3;
+    if (this.region === 5 && !this.hasGear('lantern')) return 4;
     return null;
   }
 
@@ -119,13 +121,22 @@ export class Game {
     this.player.x = nx;
     this.player.y = ny;
     this.turns++;
+    this.restStreak = 0;
     const item = itemAt(this.pass, nx, ny);
     if (item) this.pickUp(item);
+    const spring = springAt(this.pass, nx, ny);
+    if (spring) {
+      spring.used = true;
+      this.springsUsed++;
+      const healed = Math.min(6, this.maxHp - this.hp);
+      this.hp += healed;
+      this.say(healed > 0 ? `A clear spring bubbles here. You drink deep (+${healed} HP).` : 'A clear spring bubbles here. You drink, already whole.');
+    }
     const region = this.regionOf(nx, ny);
     if (region !== this.region) this.enterRegion(region);
     if (this.region === 7 && !this.hasGear('cloak')) {
       this.coldTimer++;
-      if (this.coldTimer % 4 === 0) {
+      if (this.coldTimer % 3 === 0) {
         this.say('The cold bites through you (-1 HP). A warm cloak would help.');
         this.hurt(1, 'the cold of the Frost Shelf');
         if (this.screen === 'over') return true;
@@ -160,7 +171,7 @@ export class Game {
       return;
     }
     if (this.questDone && !this.pass.changed.has(idx)) {
-      changeRegion(this.pass, idx);
+      changeRegion(this.pass, idx, this.player);
       this.say(`The pass has CHANGED behind you — Region ${idx + 1} is not as you left it.`);
     }
   }
@@ -170,8 +181,14 @@ export class Game {
     for (const foe of this.pass.enemies) {
       if (!foe.alive || foe.calm) continue;
       if (foe.cool > 0) foe.cool--;
+      const def = ENEMIES[foe.kind];
+      // A golem is slow: it stirs only every second turn.
+      if (def.slow) {
+        foe.stirs = !foe.stirs;
+        if (!foe.stirs) continue;
+      }
       const dist = Math.abs(foe.x - this.player.x) + Math.abs(foe.y - this.player.y);
-      if (dist > 8 || dist === 0) continue;
+      if (dist > 6 || dist === 0) continue;
       const dx = Math.sign(this.player.x - foe.x);
       const dy = Math.sign(this.player.y - foe.y);
       const steps = Math.abs(this.player.x - foe.x) > Math.abs(this.player.y - foe.y)
@@ -184,7 +201,11 @@ export class Game {
           if (foe.cool === 0 && this.screen === 'play' && !this.encounter) this.openEncounter(foe);
           break;
         }
-        if (walkable(this.pass, tx, ty) && !enemyAt(this.pass, tx, ty)) {
+        // A wraith drifts through rock and timber, but never through the
+        // walls between regions or a shut gate.
+        const drifts = def.drifts && regionAt(tx, ty) === regionAt(foe.x, foe.y)
+          && tileAt(this.pass, tx, ty) !== '+';
+        if ((walkable(this.pass, tx, ty) || drifts) && !enemyAt(this.pass, tx, ty)) {
           foe.x = tx;
           foe.y = ty;
           break;
@@ -215,6 +236,7 @@ export class Game {
       this.encounter = null;
       return;
     }
+    if (result.sneakThrough) this.sneakThrough(foe);
     if (result.pushBack) this.pushBackFrom(foe);
     if (result.retreat) {
       this.retreatFrom(foe);
@@ -223,7 +245,7 @@ export class Game {
       this.enemiesAct();
     } else {
       this.turns++;
-      foe.cool = 3;
+      foe.cool = 5;
       this.enemiesAct();
     }
     // Driving the Grey Beast off is the beast quest: the run's quest is done
@@ -235,6 +257,42 @@ export class Game {
     }
     this.encounter = null;
     this.checkWin();
+  }
+
+  /** A successful sneak: the foe steps aside asleep and the way is yours. */
+  sneakThrough(foe) {
+    const px = this.player.x;
+    const py = this.player.y;
+    this.player.x = foe.x;
+    this.player.y = foe.y;
+    // The foe settles on the tile you came from, or any open tile beside it.
+    const spots = [[px, py], [foe.x + 1, foe.y], [foe.x - 1, foe.y], [foe.x, foe.y + 1], [foe.x, foe.y - 1]];
+    for (const [sx, sy] of spots) {
+      if (walkable(this.pass, sx, sy) && !enemyAt(this.pass, sx, sy)
+        && !(sx === this.player.x && sy === this.player.y)) {
+        foe.x = sx;
+        foe.y = sy;
+        break;
+      }
+    }
+    this.region = this.regionOf(this.player.x, this.player.y);
+    const item = itemAt(this.pass, this.player.x, this.player.y);
+    if (item) this.pickUp(item);
+  }
+
+  /** Wait a turn. Resting six turns in a row mends 1 HP; foes still act. */
+  wait() {
+    if (this.screen !== 'play' || this.encounter) return;
+    this.turns++;
+    this.restStreak++;
+    if (this.restStreak >= 6 && this.hp < this.maxHp) {
+      this.restStreak = 0;
+      this.hp++;
+      this.say('You rest a while, breathing slow (+1 HP).');
+    } else {
+      this.say('You wait, listening to the mountain.');
+    }
+    this.enemiesAct();
   }
 
   /** One step away from a foe, when the ground allows. */
@@ -268,7 +326,7 @@ export class Game {
   interact() {
     if (this.screen !== 'play' || this.encounter) return;
     const { x, y } = this.player;
-    const near = (tx, ty) => Math.abs(tx - x) + Math.abs(ty - y) <= 1;
+    const near = (tx, ty) => Math.max(Math.abs(tx - x), Math.abs(ty - y)) <= 1;
     // The carved stone: the true clue.
     if (near(this.pass.clueStone.x, this.pass.clueStone.y)) {
       this.clueFound = true;
@@ -281,9 +339,10 @@ export class Game {
     const site = this.pass.questSite;
     if (!site.done && near(site.x, site.y)) {
       if (site.kind === 'shrine') {
-        const warden = this.pass.enemies.find((e) => e.alive && e.kind === 'warden' && Math.abs(e.x - site.x) + Math.abs(e.y - site.y) <= 2);
+        const warden = this.pass.enemies.find((e) => e.alive && !e.calm && e.kind === 'warden' && Math.abs(e.x - site.x) + Math.abs(e.y - site.y) <= 2);
         if (warden) {
-          this.say('The Shrine Warden blocks you — deal with it first.');
+          this.say('The Shrine Warden steps between you and the relic!');
+          this.openEncounter(warden);
           return;
         }
         site.done = true;
@@ -305,7 +364,15 @@ export class Game {
           this.questDone = true;
           this.say('The den stands empty — the Grey Beast is gone. Now walk home to the Pine Gate.');
         } else {
-          this.say('The Grey Beast guards its den — drive it off first.');
+          const beast = this.pass.enemies.find((e) => e.alive && e.kind === 'beast');
+          if (beast) {
+            this.say('The Grey Beast rises to guard its den!');
+            this.openEncounter(beast);
+          } else {
+            this.say('The den stands empty — the Grey Beast is gone. Now walk home to the Pine Gate.');
+            site.done = true;
+            this.questDone = true;
+          }
           return;
         }
       }
@@ -354,7 +421,26 @@ export class Game {
     return `YOU DIED — ${this.deathCause.toUpperCase()}`;
   }
 
-  /** The run report: turns, foes, gear, regions, quest. */
+  /** The run's score, and how it was earned. */
+  scoreParts() {
+    const parts = [];
+    if (this.questDone) parts.push(['Quest done', 500]);
+    if (this.outcome === 'won') parts.push(['Came home alive', 300]);
+    if (this.clueFound) parts.push(['Clue read and followed', 100]);
+    parts.push([`Foes beaten or driven off x${this.foesBeaten}`, this.foesBeaten * 40]);
+    parts.push([`Gear carried x${this.gear.length}`, this.gear.length * 25]);
+    parts.push([`Regions walked x${this.pass.visited.size}`, this.pass.visited.size * 15]);
+    if (this.springsUsed > 0) parts.push([`Springs drunk x${this.springsUsed}`, this.springsUsed * 10]);
+    parts.push([`Health kept ${this.hp}/${this.maxHp}`, this.hp * 5]);
+    parts.push([`Turns taken ${this.turns}`, -Math.floor(this.turns / 2)]);
+    return parts;
+  }
+
+  score() {
+    return Math.max(0, this.scoreParts().reduce((sum, [, pts]) => sum + pts, 0));
+  }
+
+  /** The run report: turns, foes, gear, regions, quest, score. */
   reportLines() {
     const visited = [...this.pass.visited].map((i) => i + 1).sort((a, b) => a - b).join(', ');
     const changed = [...this.pass.changed].map((i) => i + 1).sort((a, b) => a - b);
@@ -367,6 +453,7 @@ export class Game {
       changed.length > 0 ? `Regions changed on the way back: ${changed.join(', ')}` : 'The pass never changed behind you.',
       this.clueFound ? 'Clue: found and followed — it was true.' : 'Clue: never read.',
       this.questDone ? 'Quest: done.' : 'Quest: left undone.',
+      `SCORE: ${this.score()}`,
     ];
   }
 }
