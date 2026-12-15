@@ -244,6 +244,7 @@ export function stageShot(name, game) {
   const reckless = 'reckless';
 
   if (name === 'cover') {
+    game.coverShot = true;
     // Pick up the early gear, then read the carved stone: the panel shows the
     // seed, the region, the quest, the true clue and the gear.
     for (const item of game.pass.items) {

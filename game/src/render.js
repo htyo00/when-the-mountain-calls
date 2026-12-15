@@ -124,6 +124,10 @@ export function draw(ctx, game) {
     drawEnd(ctx, game);
     return;
   }
+  if (game.coverShot) {
+    drawCover(ctx, game);
+    return;
+  }
   drawTopBar(ctx, game);
   drawMap(ctx, game);
   drawPanel(ctx, game);
@@ -518,6 +522,169 @@ function drawEnd(ctx, game) {
   ctx.fillStyle = COLORS.faint;
   ctx.font = '13px "Courier New", monospace';
   ctx.fillText('WHEN THE MOUNTAIN CALLS — an original ASCII roguelike. Art: original ASCII, no external assets.', W / 2, y);
+}
+
+/**
+ * Cover frame (?shot=cover only): the same real mid-run state, drawn as a
+ * zoomed viewport around the adventurer so the ASCII pass reads at a glance
+ * — big glyphs, bright foes, one quest panel, a feature strip. Normal play
+ * still draws the whole nine-region pass; nothing here changes the rules.
+ */
+function drawCover(ctx, game) {
+  const pass = game.pass;
+  // Banner.
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = COLORS.title;
+  ctx.font = 'bold 34px "Courier New", monospace';
+  ctx.fillText('WHEN THE MOUNTAIN CALLS', 16, 14);
+  ctx.fillStyle = COLORS.text;
+  ctx.font = 'bold 17px "Courier New", monospace';
+  ctx.fillText('an ASCII roguelike — cross nine regions, finish the quest, walk home', 16, 56);
+  ctx.textAlign = 'right';
+  ctx.font = 'bold 17px "Courier New", monospace';
+  ctx.fillStyle = COLORS.hp;
+  ctx.fillText(`HP ${game.hp}/${game.maxHp}`, W - 16, 18);
+  ctx.fillStyle = COLORS.dim;
+  ctx.font = '15px "Courier New", monospace';
+  ctx.fillText(`SEED ${displaySeed(game.seed)} · TURN ${game.turns}`, W - 16, 44);
+
+  // Zoomed viewport centred on the adventurer.
+  const VW = 33;
+  const VH = 15;
+  const CW = 26;
+  const CH = 40;
+  const MX = 16;
+  const MY = 92;
+  const x0 = Math.max(0, Math.min(COLS - VW, game.player.x - (VW >> 1)));
+  const y0 = Math.max(0, Math.min(ROWS - VH, game.player.y - (VH >> 1)));
+  ctx.fillStyle = COLORS.mapBg;
+  ctx.fillRect(MX, MY, VW * CW, VH * CH);
+  ctx.strokeStyle = COLORS.panelLine;
+  ctx.strokeRect(MX, MY, VW * CW, VH * CH);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let vy = 0; vy < VH; vy++) {
+    for (let vx = 0; vx < VW; vx++) {
+      const x = x0 + vx;
+      const y = y0 + vy;
+      const cx = MX + vx * CW + CW / 2;
+      const cy = MY + vy * CH + CH / 2;
+      const d = Math.abs(x - game.player.x) + Math.abs(y - game.player.y);
+      const light = d <= 8 ? 1 : Math.max(0.72, 1 - (d - 8) * 0.03);
+      const tile = tileAt(pass, x, y);
+      const theme = REGIONS[regionAt(x, y)];
+      if (tile === '.') {
+        const decor = pass.decor[y][x];
+        ctx.font = '24px "Courier New", monospace';
+        ctx.fillStyle = dim(decor ? theme.decorColor : theme.floor, decor ? light : light * 0.8);
+        ctx.fillText(decor || '.', cx, cy);
+      } else {
+        ctx.font = 'bold 28px "Courier New", monospace';
+        ctx.fillStyle = dim(TILE_COLORS[tile] ?? COLORS.floor, light);
+        ctx.fillText(tile, cx, cy);
+      }
+    }
+  }
+  const inView = (x, y) => x >= x0 && x < x0 + VW && y >= y0 && y < y0 + VH;
+  const cell = (x, y) => [MX + (x - x0) * CW + CW / 2, MY + (y - y0) * CH + CH / 2];
+  ctx.font = 'bold 28px "Courier New", monospace';
+  for (const spring of pass.springs) {
+    if (spring.used || !inView(spring.x, spring.y)) continue;
+    ctx.fillStyle = '#5ac8d8';
+    ctx.fillText('&', ...cell(spring.x, spring.y));
+  }
+  if (inView(pass.clueStone.x, pass.clueStone.y)) {
+    ctx.fillStyle = COLORS.clue;
+    ctx.fillText('?', ...cell(pass.clueStone.x, pass.clueStone.y));
+  }
+  const site = pass.questSite;
+  if (!site.done && inView(site.x, site.y)) {
+    const [sx, sy] = cell(site.x, site.y);
+    ctx.strokeStyle = site.kind === 'shrine' ? COLORS.shrine : site.kind === 'bell' ? COLORS.bell : COLORS.beast;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx - 12, sy - 17, 24, 34);
+    ctx.lineWidth = 1;
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText(site.kind === 'shrine' ? 'S' : site.kind === 'bell' ? 'B' : 'G', sx, sy);
+  }
+  for (const item of pass.items) {
+    if (item.taken || !inView(item.x, item.y)) continue;
+    ctx.fillStyle = GEAR[item.kind].color;
+    ctx.fillText('*', ...cell(item.x, item.y));
+  }
+  for (const foe of pass.enemies) {
+    if (!foe.alive || !inView(foe.x, foe.y)) continue;
+    ctx.fillStyle = foe.calm ? dim(ENEMY_COLORS[foe.kind], 0.55) : ENEMY_COLORS[foe.kind];
+    ctx.fillText(ENEMIES[foe.kind].glyph, ...cell(foe.x, foe.y));
+  }
+  const [px, py] = cell(game.player.x, game.player.y);
+  ctx.fillStyle = 'rgba(255, 215, 94, 0.28)';
+  ctx.fillRect(px - CW / 2, py - CH / 2, CW, CH);
+  ctx.strokeStyle = COLORS.title;
+  ctx.strokeRect(px - CW / 2, py - CH / 2, CW, CH);
+  ctx.fillStyle = COLORS.player;
+  ctx.font = 'bold 32px "Courier New", monospace';
+  ctx.fillText('@', px, py);
+
+  // Quest panel, trimmed to what reads in two seconds.
+  const PX = MX + VW * CW + 16;
+  const PW = W - PX - 16;
+  ctx.fillStyle = COLORS.panelBg;
+  ctx.fillRect(PX, MY, PW, VH * CH);
+  ctx.strokeStyle = COLORS.panelLine;
+  ctx.strokeRect(PX, MY, PW, VH * CH);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  let y = MY + 16;
+  const section = (label, lines, color = COLORS.text, size = 16) => {
+    ctx.fillStyle = COLORS.title;
+    ctx.font = 'bold 15px "Courier New", monospace';
+    ctx.fillText(label, PX + 14, y);
+    y += 22;
+    ctx.fillStyle = color;
+    ctx.font = `${size}px "Courier New", monospace`;
+    for (const line of lines) {
+      ctx.fillText(line, PX + 14, y);
+      y += size + 6;
+    }
+    y += 12;
+  };
+  ctx.font = '16px "Courier New", monospace';
+  section('REGION', [`${game.region + 1} / 9 — ${pass.regions[game.region].name}`], COLORS.text, 18);
+  section('QUEST', wrapText(ctx, pass.quest.name, PW - 28), COLORS.text, 18);
+  const goal = game.questDone ? pass.spawn : pass.questSite;
+  const gdx = goal.x - game.player.x;
+  const gdy = goal.y - game.player.y;
+  const compass = (gdy < -2 ? 'N' : gdy > 2 ? 'S' : '') + (gdx < -2 ? 'W' : gdx > 2 ? 'E' : '');
+  section('OBJECTIVE', [`${pass.quest.siteName}`, `${compass || 'here'} · ${Math.abs(gdx) + Math.abs(gdy)} paces`], COLORS.shrine, 17);
+  section('GEAR', game.gear.length > 0 ? game.gear.map((g) => `+ ${GEAR[g].name}`) : ['none yet'], COLORS.text, 16);
+  section('FOES', ['w wolf   b bandit', 'm mite   O golem', 'x wraith   G beast'], COLORS.dim, 16);
+  // HP bar.
+  ctx.fillStyle = COLORS.title;
+  ctx.font = 'bold 15px "Courier New", monospace';
+  ctx.fillText('HEALTH', PX + 14, y);
+  y += 22;
+  ctx.fillStyle = '#2a3040';
+  ctx.fillRect(PX + 14, y, PW - 28, 16);
+  ctx.fillStyle = game.hp <= 5 ? COLORS.hpLow : COLORS.hp;
+  ctx.fillRect(PX + 14, y, Math.max(0, ((PW - 28) * game.hp) / game.maxHp), 16);
+  ctx.fillStyle = COLORS.text;
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.fillText(`${game.hp} / ${game.maxHp} HP`, PX + 20, y + 1);
+  y += 34;
+  ctx.fillStyle = COLORS.title;
+  ctx.font = 'bold 17px "Courier New", monospace';
+  ctx.fillText(`SCORE ${game.score()}`, PX + 14, y);
+
+  // Feature strip.
+  ctx.textAlign = 'center';
+  ctx.fillStyle = COLORS.title;
+  ctx.font = 'bold 19px "Courier New", monospace';
+  ctx.fillText('9 REGIONS · 3 QUESTS · 7 FOE TYPES · 9 GEAR FINDS · THE PASS CHANGES BEHIND YOU', W / 2, MY + VH * CH + 18);
+  ctx.fillStyle = COLORS.dim;
+  ctx.font = '15px "Courier New", monospace';
+  ctx.fillText('FIGHT, SNEAK, USE an item, or RETREAT — every choice costs.  Arrows / WASD to move.', W / 2, MY + VH * CH + 48);
 }
 
 export { W, H };
